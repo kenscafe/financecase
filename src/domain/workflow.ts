@@ -231,10 +231,28 @@ export function addAuditNote(events: readonly DemoEvent[], txId: string, actor: 
 }
 
 /** 時系列表示用：取引ごとのイベント（指示を先頭に） */
-export function timeline(events: readonly DemoEvent[], txId: string): { at: string; label: string; actor: string; role: string; ruleVersion?: string; dataCondition?: string; kind: string }[] {
+export interface TimelineRow {
+  at: string;
+  label: string;
+  actor: string;
+  role: string;
+  ruleVersion?: string;
+  dataCondition?: string;
+  kind: string;
+  payload?: Record<string, unknown>;
+}
+
+export function timeline(events: readonly DemoEvent[], txId: string): TimelineRow[] {
   const tx = findWithdrawal(txId);
   const rows = [
-    { at: tx.instructedAt, label: `出金指示 ${tx.amount.toLocaleString('ja-JP')}円（仮名ID ${tx.pseudonymId}）`, actor: tx.pseudonymId, role: '顧客（仮名）', kind: 'INSTRUCTED' },
+    {
+      at: tx.instructedAt,
+      label: `出金指示 ${tx.amount.toLocaleString('ja-JP')}円（仮名ID ${tx.pseudonymId}）`,
+      actor: tx.pseudonymId,
+      role: 'customer',
+      kind: 'INSTRUCTED',
+      payload: { amount: tx.amount, pseudonymId: tx.pseudonymId } as Record<string, unknown>,
+    },
     ...ofTx(events, txId).map((e) => ({
       at: e.at,
       label: e.detail,
@@ -243,7 +261,8 @@ export function timeline(events: readonly DemoEvent[], txId: string): { at: stri
       ruleVersion: e.ruleVersion,
       dataCondition: e.dataCondition,
       kind: e.action,
+      payload: e.payload,
     })),
   ];
-  return rows.sort((a, b) => toMs(a.at) - toMs(b.at));
+  return (rows as TimelineRow[]).sort((a, b) => toMs(a.at) - toMs(b.at));
 }

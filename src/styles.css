@@ -602,7 +602,42 @@ details summary {
 
 @media (max-width: 480px) {
   .app { padding: 0 10px 24px; }
+  .kv { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .kv dd { margin-bottom: 8px; font-weight: 600; }
   .demo-banner { margin: 0 -10px; }
   .case-btn { grid-template-columns: 44px 1fr auto; }
   .case-btn > span:nth-child(3) { display: none; }
+}
+
+/* 表示言語の切替 */
+.lang-switch {
+  display: inline-flex;
+  border: 1px solid var(--brand);
+  border-radius: 999px;
+  overflow: hidden;
+  align-self: flex-end;
+}
+
+.lang-btn {
+  font: inherit;
+  font-size: 14px;
+  min-height: 44px;
+  min-width: 72px;
+  padding: 6px 14px;
+  border: 0;
+  background: #fff;
+  color: var(--brand);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.lang-btn.on {
+  background: var(--brand);
+  color: var(--brand-ink);
+  font-weight: 700;
+}
+
+.lang-btn:focus-visible {
+  outline: 3px solid #7fb0e6;
+  outline-offset: -3px;
 }

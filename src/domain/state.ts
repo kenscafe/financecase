@@ -6,13 +6,19 @@ import { addAuditNote, firstReview, initialEvents, previewNotice, secondReview, 
 import { toMs } from './clock.ts';
 
 export type Tab = 'A' | 'B' | 'C';
+export type Lang = 'ja' | 'en';
 
 export interface Message {
   kind: 'error' | 'info' | 'success';
+  /** 表示言語の切替に使うメッセージコード */
+  code: string;
+  /** 日本語の文面（記録・テスト用） */
   text: string;
 }
 
 export interface AppState {
+  /** 表示言語。表示だけに影響し、記録・判定には影響しない */
+  lang: Lang;
   tab: Tab;
   actorId: string;
   events: DemoEvent[];
@@ -28,6 +34,7 @@ export interface AppState {
 
 export type Action =
   | { type: 'RESET' }
+  | { type: 'SET_LANG'; lang: Lang }
   | { type: 'SET_TAB'; tab: Tab }
   | { type: 'SET_ACTOR'; actorId: string }
   | { type: 'SELECT_TX'; txId: string }
@@ -48,6 +55,7 @@ export const SCENARIO_START = '2026-11-01T00:00:00+09:00';
 
 export function initialState(): AppState {
   return {
+    lang: 'ja',
     tab: 'A',
     actorId: 'OP-01',
     events: initialEvents(),
@@ -77,17 +85,21 @@ export function revealedTxs(state: Pick<AppState, 'replayIndex'>) {
   return WITHDRAWALS.filter((w) => toMs(w.instructedAt) <= clock);
 }
 
-function applyCommand(state: AppState, result: CommandResult, success: string): AppState {
+function applyCommand(state: AppState, result: CommandResult, successCode: string, success: string): AppState {
   if (!result.ok) {
-    return { ...state, message: { kind: result.code === 'DUPLICATE' ? 'info' : 'error', text: result.error } };
+    return { ...state, message: { kind: result.code === 'DUPLICATE' ? 'info' : 'error', code: result.code, text: result.error } };
   }
-  return { ...state, events: [...state.events, ...result.events], message: result.events.length ? { kind: 'success', text: success } : state.message };
+  return {
+    ...state,
+    events: [...state.events, ...result.events],
+    message: result.events.length ? { kind: 'success', code: successCode, text: success } : state.message,
+  };
 }
 
 function requireTx(state: AppState): string | Message {
-  if (!state.selectedTxId) return { kind: 'error', text: '取引を選択してください。' };
+  if (!state.selectedTxId) return { kind: 'error', code: 'NO_TX', text: '取引を選択してください。' };
   if (!revealedTxs(state).some((t) => t.id === state.selectedTxId)) {
-    return { kind: 'error', text: 'まだ指示されていない取引です。' };
+    return { kind: 'error', code: 'NOT_REVEALED', text: 'まだ指示されていない取引です。' };
   }
   return state.selectedTxId;
 }
@@ -95,7 +107,10 @@ function requireTx(state: AppState): string | Message {
 export function reducer(state: AppState, action: Action): AppState {
   switch (action.type) {
     case 'RESET':
-      return initialState();
+      // 表示言語は表示設定のため維持し、シナリオ状態だけを初期化する
+      return { ...initialState(), lang: state.lang };
+    case 'SET_LANG':
+      return { ...state, lang: action.lang };
     case 'SET_TAB':
       return { ...state, tab: action.tab, message: null };
     case 'SET_ACTOR':
@@ -124,7 +139,7 @@ export function reducer(state: AppState, action: Action): AppState {
       return { ...state, replayIndex: WITHDRAWALS.length, playing: false };
     case 'SET_DEVICE_ALLOWED': {
       if (findActor(state.actorId).role !== 'owner') {
-        return { ...state, message: { kind: 'error', text: 'データ利用条件はデータオーナーのみ切り替えられます。' } };
+        return { ...state, message: { kind: 'error', code: 'OWNER_ONLY', text: 'データ利用条件はデータオーナーのみ切り替えられます。' } };
       }
       // 記録済みの判断・時刻（events）には一切触れない
       return { ...state, conditions: { deviceAllowed: action.allowed }, message: null };
@@ -139,15 +154,15 @@ export function reducer(state: AppState, action: Action): AppState {
       const actor = findActor(state.actorId);
       switch (action.type) {
         case 'FIRST_REVIEW':
-          return applyCommand(state, firstReview(state.events, tx, actor, action.choice, action.reason), '一次判断を登録しました。');
+          return applyCommand(state, firstReview(state.events, tx, actor, action.choice, action.reason), 'OK_FIRST', '一次判断を登録しました。');
         case 'SECOND_REVIEW':
-          return applyCommand(state, secondReview(state.events, tx, actor, action.choice, action.reason), '再確認を登録しました。');
+          return applyCommand(state, secondReview(state.events, tx, actor, action.choice, action.reason), 'OK_SECOND', '再確認を登録しました。');
         case 'PREVIEW_NOTICE':
-          return applyCommand(state, previewNotice(state.events, tx, actor), '通知文をプレビューしました。');
+          return applyCommand(state, previewNotice(state.events, tx, actor), 'OK_PREVIEW', '通知文をプレビューしました。');
         case 'SEND_NOTICE':
-          return applyCommand(state, sendNotice(state.events, tx, actor), '架空宛先へ模擬送信しました（実配信なし）。');
+          return applyCommand(state, sendNotice(state.events, tx, actor), 'OK_SEND', '架空宛先へ模擬送信しました（実配信なし）。');
         case 'AUDIT_NOTE':
-          return applyCommand(state, addAuditNote(state.events, tx, actor, action.text), '所見を追記しました（元記録は変更していません）。');
+          return applyCommand(state, addAuditNote(state.events, tx, actor, action.text), 'OK_AUDIT', '所見を追記しました（元記録は変更していません）。');
       }
       return state;
     }

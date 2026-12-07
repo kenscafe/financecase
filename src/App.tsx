@@ -1,21 +1,28 @@
 import { useEffect, useReducer } from 'react';
 import { formatJst } from './domain/clock.ts';
 import { ACTORS, WITHDRAWALS } from './domain/data.ts';
-import { initialState, isReview, reducer, simClock, type Tab } from './domain/state.ts';
+import { initialState, isReview, reducer, simClock, type Lang, type Tab } from './domain/state.ts';
+import { actorLabel, messageText, t, type UiKey } from './i18n.ts';
 import { ScreenA } from './ui/ScreenA.tsx';
 import { ScreenB } from './ui/ScreenB.tsx';
 import { ScreenC } from './ui/ScreenC.tsx';
 
-const TABS: { id: Tab; label: string }[] = [
-  { id: 'A', label: 'A. 取引履歴・データ利用条件' },
-  { id: 'B', label: 'B. 二者確認・顧客通知' },
-  { id: 'C', label: 'C. 監査・規程照会・申請案' },
+const TABS: { id: Tab; key: UiKey }[] = [
+  { id: 'A', key: 'tabA' },
+  { id: 'B', key: 'tabB' },
+  { id: 'C', key: 'tabC' },
+];
+
+const LANGS: { id: Lang; label: string }[] = [
+  { id: 'ja', label: '日本語' },
+  { id: 'en', label: 'English' },
 ];
 
 export const REPLAY_INTERVAL_MS = 1600;
 
 export function App() {
   const [state, dispatch] = useReducer(reducer, undefined, initialState);
+  const lang = state.lang;
 
   useEffect(() => {
     if (!state.playing) return;
@@ -23,25 +30,50 @@ export function App() {
     return () => clearInterval(id);
   }, [state.playing]);
 
+  useEffect(() => {
+    document.documentElement.lang = lang;
+    document.title = lang === 'en' ? 'Fraud countermeasures demo (synthetic data)' : '不正出金対策デモ（合成データ）';
+  }, [lang]);
+
   const clock = simClock(state);
-  const phase = state.replayIndex < 0 ? '再生前' : isReview(state) ? '振り返り（事後）' : `再生中 ${state.replayIndex + 1}/${WITHDRAWALS.length}`;
+  const phase =
+    state.replayIndex < 0
+      ? t(lang, 'phaseBefore')
+      : isReview(state)
+        ? t(lang, 'phaseReview')
+        : t(lang, 'phasePlaying', { n: state.replayIndex + 1, total: WITHDRAWALS.length });
 
   return (
     <div className="app">
       <div className="demo-banner" role="note" data-testid="demo-banner">
-        合成データによるデモ ｜ 本番出金・実通知・実顧客データ・外部LLM・実認証は使用していません
+        {t(lang, 'banner')}
       </div>
       <header className="app-header">
         <div className="title-block">
-          <h1>不正出金対策デモ（Dell AIDP を想定したデータ層）</h1>
+          <h1>{t(lang, 'appTitle')}</h1>
           <p className="clock" data-testid="sim-clock">
-            シミュレーション時刻 <strong>{formatJst(clock)}</strong>
+            {t(lang, 'simTime')} <strong>{formatJst(clock)}</strong>
             <span className="phase">{phase}</span>
           </p>
         </div>
         <div className="header-controls">
+          <div className="lang-switch" role="group" aria-label={t(lang, 'langLabel')}>
+            {LANGS.map((l) => (
+              <button
+                key={l.id}
+                type="button"
+                lang={l.id}
+                aria-pressed={lang === l.id}
+                data-testid={`lang-${l.id}`}
+                className={`lang-btn ${lang === l.id ? 'on' : ''}`}
+                onClick={() => dispatch({ type: 'SET_LANG', lang: l.id })}
+              >
+                {l.label}
+              </button>
+            ))}
+          </div>
           <label className="role-select">
-            <span>表示上の役割（デモ操作）</span>
+            <span>{t(lang, 'roleLabel')}</span>
             <select
               data-testid="role-select"
               value={state.actorId}
@@ -49,29 +81,29 @@ export function App() {
             >
               {ACTORS.map((a) => (
                 <option key={a.id} value={a.id}>
-                  {a.label}
+                  {actorLabel(lang, a.id, a.label)}
                 </option>
               ))}
             </select>
           </label>
           <button type="button" className="btn btn-ghost" data-testid="reset" onClick={() => dispatch({ type: 'RESET' })}>
-            最初から
+            {t(lang, 'reset')}
           </button>
         </div>
       </header>
 
-      <nav className="tabs" role="tablist" aria-label="画面">
-        {TABS.map((t) => (
+      <nav className="tabs" role="tablist" aria-label={t(lang, 'tabsAria')}>
+        {TABS.map((tab) => (
           <button
-            key={t.id}
+            key={tab.id}
             type="button"
             role="tab"
-            aria-selected={state.tab === t.id}
-            data-testid={`tab-${t.id}`}
-            className={`tab ${state.tab === t.id ? 'active' : ''}`}
-            onClick={() => dispatch({ type: 'SET_TAB', tab: t.id })}
+            aria-selected={state.tab === tab.id}
+            data-testid={`tab-${tab.id}`}
+            className={`tab ${state.tab === tab.id ? 'active' : ''}`}
+            onClick={() => dispatch({ type: 'SET_TAB', tab: tab.id })}
           >
-            {t.label}
+            {t(lang, tab.key)}
           </button>
         ))}
       </nav>
@@ -82,10 +114,12 @@ export function App() {
           role={state.message.kind === 'error' ? 'alert' : 'status'}
           data-testid="message"
         >
-          <span className="message-kind">{state.message.kind === 'error' ? '拒否' : state.message.kind === 'info' ? 'お知らせ' : '完了'}</span>
-          <span>{state.message.text}</span>
+          <span className="message-kind">
+            {t(lang, state.message.kind === 'error' ? 'msgError' : state.message.kind === 'info' ? 'msgInfo' : 'msgSuccess')}
+          </span>
+          <span>{messageText(lang, state.message.code, state.message.text)}</span>
           <button type="button" className="btn-link" onClick={() => dispatch({ type: 'DISMISS_MESSAGE' })}>
-            閉じる
+            {t(lang, 'close')}
           </button>
         </div>
       )}
@@ -95,9 +129,7 @@ export function App() {
         {state.tab === 'B' && <ScreenB state={state} dispatch={dispatch} />}
         {state.tab === 'C' && <ScreenC state={state} dispatch={dispatch} />}
       </main>
-      <footer className="app-footer">
-        表示上の役割切替はデモ操作です。本番の権限制御は別途検証します。数値・規程・顧客はすべて架空です。
-      </footer>
+      <footer className="app-footer">{t(lang, 'footer')}</footer>
     </div>
   );
 }

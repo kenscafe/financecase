@@ -1,29 +1,33 @@
 import type { Dispatch } from 'react';
-import type { Action, AppState } from '../domain/state.ts';
+import type { Action, AppState, Lang } from '../domain/state.ts';
 import type { VisibleOutcome } from '../domain/metrics.ts';
 import type { CaseStatus } from '../domain/workflow.ts';
 import type { Decision, ScreeningResult } from '../domain/types.ts';
+import { decisionLabel, outcomeLabel, reasonLabel, statusLabel, t } from '../i18n.ts';
 
 export interface ScreenProps {
   state: AppState;
   dispatch: Dispatch<Action>;
 }
 
-export const yen = (n: number) => `${n.toLocaleString('ja-JP')}円`;
-
 /** 状態は色と文字の両方で示す */
-export function DecisionBadge({ decision }: { decision: Decision }) {
-  return <span className={`badge ${decision === '要確認' ? 'badge-warn' : 'badge-ok'}`}>{decision === '要確認' ? '▲ 要確認' : '● 通常'}</span>;
+export function DecisionBadge({ decision, lang }: { decision: Decision; lang: Lang }) {
+  return (
+    <span className={`badge ${decision === '要確認' ? 'badge-warn' : 'badge-ok'}`}>
+      {decision === '要確認' ? '▲ ' : '● '}
+      {decisionLabel(lang, decision)}
+    </span>
+  );
 }
 
-export function OutcomeBadge({ outcome }: { outcome: VisibleOutcome }) {
+export function OutcomeBadge({ outcome, lang }: { outcome: VisibleOutcome; lang: Lang }) {
   const cls =
     outcome === '不正確定' ? 'badge-danger' : outcome === '正当' ? 'badge-ok' : outcome === '未確定' ? 'badge-muted' : 'badge-pending';
   const mark = outcome === '不正確定' ? '✕' : outcome === '正当' ? '○' : outcome === '未確定' ? '－' : '…';
-  return <span className={`badge ${cls}`}>{`${mark} ${outcome}`}</span>;
+  return <span className={`badge ${cls}`}>{`${mark} ${outcomeLabel(lang, outcome)}`}</span>;
 }
 
-export function StatusBadge({ status }: { status: CaseStatus }) {
+export function StatusBadge({ status, lang }: { status: CaseStatus; lang: Lang }) {
   const cls =
     status === '確定：保留解除'
       ? 'badge-ok'
@@ -34,25 +38,25 @@ export function StatusBadge({ status }: { status: CaseStatus }) {
           : status === '対象外'
             ? 'badge-muted'
             : 'badge-pending';
-  return <span className={`badge ${cls}`}>{status}</span>;
+  return <span className={`badge ${cls}`}>{statusLabel(lang, status)}</span>;
 }
 
-export function ScoreLine({ result, testId }: { result: ScreeningResult; testId?: string }) {
+export function ScoreLine({ result, lang, testId }: { result: ScreeningResult; lang: Lang; testId?: string }) {
   return (
     <div className="score-line" data-testid={testId}>
-      <span className="score">{result.score}点</span>
-      <DecisionBadge decision={result.decision} />
+      <span className="score">{t(lang, 'points', { n: result.score })}</span>
+      <DecisionBadge decision={result.decision} lang={lang} />
     </div>
   );
 }
 
-export function Reasons({ result }: { result: ScreeningResult }) {
-  if (result.reasons.length === 0) return <p className="muted">該当ルールなし</p>;
+export function Reasons({ result, lang }: { result: ScreeningResult; lang: Lang }) {
+  if (result.reasons.length === 0) return <p className="muted">{t(lang, 'noRule')}</p>;
   return (
     <ul className="reasons">
       {result.reasons.map((r) => (
         <li key={r.code}>
-          {r.label} <strong>+{r.points}</strong>
+          {reasonLabel(lang, r)} <strong>+{r.points}</strong>
         </li>
       ))}
     </ul>

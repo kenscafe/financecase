@@ -1,46 +1,49 @@
 import { useState } from 'react';
 import { formatJst } from '../domain/clock.ts';
 import { findActor, findWithdrawal, mockRecipient } from '../domain/data.ts';
-import { revealedTxs } from '../domain/state.ts';
+import { revealedTxs, type Lang } from '../domain/state.ts';
 import type { ReviewChoice } from '../domain/types.ts';
 import { caseView, noticeTextFor, type ReviewRecord } from '../domain/workflow.ts';
-import { Reasons, ScoreLine, StatusBadge, yen, type ScreenProps } from './common.tsx';
+import { actorLabel, choiceLabel, fromJa, NOTICE_EN, PRESET_REASON_EN, t, yenText, type UiKey } from '../i18n.ts';
+import { Reasons, ScoreLine, StatusBadge, type ScreenProps } from './common.tsx';
 
+/** 定型理由（記録は日本語の正本で保存し、表示だけ翻訳する） */
 const PRESET_REASONS: Record<ReviewChoice, string[]> = {
   保留継続: ['高額かつ新規端末からの指示で、本人確認が取れていない', '短時間に出金が続いている', '過去の不正パターンに近い'],
   解除推奨: ['登録済みの連絡先で本人確認が取れた', '端末変更の届出があり整合する', '通常の利用傾向と一致する'],
 };
 
-function ReviewView({ title, rec, testId }: { title: string; rec?: ReviewRecord; testId: string }) {
+function ReviewView({ titleKey, rec, testId, lang }: { titleKey: UiKey; rec?: ReviewRecord; testId: string; lang: Lang }) {
   return (
     <div className="review-record" data-testid={testId}>
-      <h3>{title}</h3>
+      <h3>{t(lang, titleKey)}</h3>
       {rec ? (
         <dl className="kv">
-          <dt>担当者</dt>
-          <dd>{findActor(rec.actorId).label}</dd>
-          <dt>判断</dt>
+          <dt>{t(lang, 'reviewer')}</dt>
+          <dd>{actorLabel(lang, rec.actorId, findActor(rec.actorId).label)}</dd>
+          <dt>{t(lang, 'judgment')}</dt>
           <dd>
-            <strong>{rec.choice}</strong>
+            <strong>{choiceLabel(lang, rec.choice)}</strong>
           </dd>
-          <dt>理由</dt>
-          <dd>{rec.reason}</dd>
-          <dt>時刻</dt>
+          <dt>{t(lang, 'reason')}</dt>
+          <dd>{fromJa(lang, PRESET_REASON_EN, rec.reason)}</dd>
+          <dt>{t(lang, 'time')}</dt>
           <dd>{formatJst(rec.at)}</dd>
         </dl>
       ) : (
-        <p className="muted">未登録</p>
+        <p className="muted">{t(lang, 'notRecorded')}</p>
       )}
     </div>
   );
 }
 
 export function ScreenB({ state, dispatch }: ScreenProps) {
+  const lang = state.lang;
   const [choice, setChoice] = useState<ReviewChoice>('保留継続');
   const [reason, setReason] = useState(PRESET_REASONS['保留継続'][0]);
   const actor = findActor(state.actorId);
-  const flagged = revealedTxs(state).filter((t) => caseView(state.events, t.id).screening.decision === '要確認');
-  const selectedFlagged = flagged.find((t) => t.id === state.selectedTxId) ?? null;
+  const flagged = revealedTxs(state).filter((tx) => caseView(state.events, tx.id).screening.decision === '要確認');
+  const selectedFlagged = flagged.find((tx) => tx.id === state.selectedTxId) ?? null;
   const cv = selectedFlagged ? caseView(state.events, selectedFlagged.id) : null;
   const reviewed = !!(cv?.first && cv?.second);
 
@@ -51,26 +54,26 @@ export function ScreenB({ state, dispatch }: ScreenProps) {
 
   return (
     <div className="screen grid2 grid-b">
-      <section className="card" aria-label="要確認取引">
-        <h2>要確認取引（{flagged.length}件）</h2>
+      <section className="card" aria-label={t(lang, 'casesTitle', { n: flagged.length })}>
+        <h2>{t(lang, 'casesTitle', { n: flagged.length })}</h2>
         {flagged.length === 0 ? (
-          <p className="muted">まだ要確認の取引がありません。画面Aで再生してください。</p>
+          <p className="muted">{t(lang, 'casesEmpty')}</p>
         ) : (
           <ul className="case-list" data-testid="case-list">
-            {flagged.map((t) => {
-              const c = caseView(state.events, t.id);
+            {flagged.map((tx) => {
+              const c = caseView(state.events, tx.id);
               return (
-                <li key={t.id}>
+                <li key={tx.id}>
                   <button
                     type="button"
-                    className={`case-btn ${t.id === state.selectedTxId ? 'selected' : ''}`}
-                    data-testid={`case-${t.id}`}
-                    onClick={() => dispatch({ type: 'SELECT_TX', txId: t.id })}
+                    className={`case-btn ${tx.id === state.selectedTxId ? 'selected' : ''}`}
+                    data-testid={`case-${tx.id}`}
+                    onClick={() => dispatch({ type: 'SELECT_TX', txId: tx.id })}
                   >
-                    <span className="case-id">{t.id}</span>
-                    <span>{yen(t.amount)}</span>
-                    <span>{c.screening.score}点</span>
-                    <StatusBadge status={c.status} />
+                    <span className="case-id">{tx.id}</span>
+                    <span>{yenText(lang, tx.amount)}</span>
+                    <span>{t(lang, 'points', { n: c.screening.score })}</span>
+                    <StatusBadge status={c.status} lang={lang} />
                   </button>
                 </li>
               );
@@ -79,20 +82,20 @@ export function ScreenB({ state, dispatch }: ScreenProps) {
         )}
       </section>
 
-      <section className="card" aria-label="二者確認">
+      <section className="card" aria-label={t(lang, 'tabB')}>
         {!cv || !selectedFlagged ? (
-          <p className="muted">左の一覧から要確認取引を選んでください。</p>
+          <p className="muted">{t(lang, 'pickCase')}</p>
         ) : (
           <>
             <h2>
-              {selectedFlagged.id} の二者確認 <StatusBadge status={cv.status} />
+              {t(lang, 'caseTitle', { id: selectedFlagged.id })} <StatusBadge status={cv.status} lang={lang} />
             </h2>
-            <ScoreLine result={cv.screening} />
-            <Reasons result={cv.screening} />
-            <p className="muted small">操作者：{actor.label}（表示上の役割切替はデモ操作）</p>
+            <ScoreLine result={cv.screening} lang={lang} />
+            <Reasons result={cv.screening} lang={lang} />
+            <p className="muted small">{t(lang, 'operator', { actor: actorLabel(lang, actor.id, actor.label) })}</p>
 
             <fieldset className="choice" disabled={reviewed}>
-              <legend>判断</legend>
+              <legend>{t(lang, 'judgment')}</legend>
               <div className="btn-row">
                 {(['保留継続', '解除推奨'] as ReviewChoice[]).map((c) => (
                   <button
@@ -104,15 +107,17 @@ export function ScreenB({ state, dispatch }: ScreenProps) {
                     onClick={() => pick(c)}
                   >
                     {choice === c ? '✔ ' : ''}
-                    {c}
+                    {choiceLabel(lang, c)}
                   </button>
                 ))}
               </div>
               <label className="field">
-                <span>理由（定型から選択）</span>
+                <span>{t(lang, 'reasonPreset')}</span>
                 <select data-testid="reason-preset" value={reason} onChange={(e) => setReason(e.target.value)}>
                   {PRESET_REASONS[choice].map((r) => (
-                    <option key={r}>{r}</option>
+                    <option key={r} value={r}>
+                      {fromJa(lang, PRESET_REASON_EN, r)}
+                    </option>
                   ))}
                 </select>
               </label>
@@ -124,25 +129,31 @@ export function ScreenB({ state, dispatch }: ScreenProps) {
                   disabled={!!cv.first}
                   onClick={() => dispatch({ type: 'FIRST_REVIEW', choice, reason })}
                 >
-                  一次判断として登録
+                  {t(lang, 'submitFirst')}
                 </button>
-                <button type="button" className="btn btn-primary" data-testid="submit-second" disabled={!!cv.second} onClick={() => dispatch({ type: 'SECOND_REVIEW', choice, reason })}>
-                  再確認として登録
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  data-testid="submit-second"
+                  disabled={!!cv.second}
+                  onClick={() => dispatch({ type: 'SECOND_REVIEW', choice, reason })}
+                >
+                  {t(lang, 'submitSecond')}
                 </button>
               </div>
-              <p className="muted small">一次判断と再確認は別の担当者が独立して登録します。不一致の場合は保留継続・再調査になります。</p>
+              <p className="muted small">{t(lang, 'reviewNote')}</p>
             </fieldset>
 
             <div className="grid2 tight">
-              <ReviewView title="一次判断（担当者A）" rec={cv.first} testId="first-record" />
-              <ReviewView title="再確認（担当者B）" rec={cv.second} testId="second-record" />
+              <ReviewView titleKey="firstTitle" rec={cv.first} testId="first-record" lang={lang} />
+              <ReviewView titleKey="secondTitle" rec={cv.second} testId="second-record" lang={lang} />
             </div>
 
             <div className="notice-box">
-              <h3>顧客通知（模擬）</h3>
+              <h3>{t(lang, 'noticeTitle')}</h3>
               <div className="btn-row">
                 <button type="button" className="btn" data-testid="preview-notice" onClick={() => dispatch({ type: 'PREVIEW_NOTICE' })}>
-                  通知文をプレビュー
+                  {t(lang, 'previewNotice')}
                 </button>
                 <button
                   type="button"
@@ -151,21 +162,21 @@ export function ScreenB({ state, dispatch }: ScreenProps) {
                   disabled={!!cv.sentAt || !cv.previewedAt}
                   onClick={() => dispatch({ type: 'SEND_NOTICE' })}
                 >
-                  {cv.sentAt ? '✔ 模擬送信済み' : '架空宛先へ模擬送信'}
+                  {cv.sentAt ? t(lang, 'sent') : t(lang, 'sendNotice')}
                 </button>
               </div>
               {cv.previewedAt && reviewed && (
                 <div className="notice-preview" data-testid="notice-preview">
-                  <p className="small muted">宛先（架空）：{mockRecipient(findWithdrawal(cv.txId).pseudonymId)}</p>
-                  <p className="notice-text">{cv.noticeText ?? noticeTextFor(cv)}</p>
+                  <p className="small muted">{t(lang, 'recipient', { to: mockRecipient(findWithdrawal(cv.txId).pseudonymId) })}</p>
+                  <p className="notice-text">{fromJa(lang, NOTICE_EN, cv.noticeText ?? noticeTextFor(cv))}</p>
                 </div>
               )}
               {cv.sentAt && (
                 <p className="sent" data-testid="notice-sent">
-                  ✔ {formatJst(cv.sentAt)} に架空宛先へ模擬送信を記録しました。実際の配信は行っていません。
+                  {t(lang, 'sentNote', { at: formatJst(cv.sentAt) })}
                 </p>
               )}
-              {!reviewed && <p className="muted small">二者の記録が揃うまで通知はできません。</p>}
+              {!reviewed && <p className="muted small">{t(lang, 'needBoth')}</p>}
             </div>
           </>
         )}

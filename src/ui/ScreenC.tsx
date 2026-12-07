@@ -1,39 +1,60 @@
 import { useState } from 'react';
 import { formatJst } from '../domain/clock.ts';
-import { ROLE_LABEL, findActor } from '../domain/data.ts';
-import { pocProposal, TO_BE_DISCUSSED } from '../domain/poc.ts';
-import { RAG_QUESTIONS } from '../domain/rag.ts';
-import { revealedTxs } from '../domain/state.ts';
+import { findActor } from '../domain/data.ts';
+import { pocProposal } from '../domain/poc.ts';
+import { RAG_QUESTIONS, type Citation } from '../domain/rag.ts';
+import { revealedTxs, type Lang } from '../domain/state.ts';
 import { caseView, timeline } from '../domain/workflow.ts';
+import { CLAUSE_EN, POC_EN, POLICY_TITLE_EN, QUESTION_EN, recordedConditionText, roleLabel, t, timelineText } from '../i18n.ts';
 import { StatusBadge, type ScreenProps } from './common.tsx';
 
+/** 規程の表示（英語は参考訳。正本は日本語） */
+function clauseView(lang: Lang, c: Citation) {
+  if (lang === 'ja') return { docTitle: c.docTitle, no: c.clauseNo, title: c.clauseTitle, text: c.text };
+  const en = CLAUSE_EN[`${c.docId}@${c.version}#${c.clauseNo}`];
+  return {
+    docTitle: POLICY_TITLE_EN[c.docId] ?? c.docTitle,
+    no: en?.no ?? c.clauseNo,
+    title: en?.title ?? c.clauseTitle,
+    text: en?.text ?? c.text,
+  };
+}
+
+const questionText = (lang: Lang, id: string, ja: string) => (lang === 'en' ? (QUESTION_EN[id]?.text ?? ja) : ja);
+
 export function ScreenC({ state, dispatch }: ScreenProps) {
+  const lang = state.lang;
   const [note, setNote] = useState('');
   const [questionId, setQuestionId] = useState(RAG_QUESTIONS[0].id);
   const actor = findActor(state.actorId);
   const shown = revealedTxs(state);
-  const txId = shown.some((t) => t.id === state.selectedTxId) ? state.selectedTxId : null;
+  const txId = shown.some((tx) => tx.id === state.selectedTxId) ? state.selectedTxId : null;
   const cv = txId ? caseView(state.events, txId) : null;
   const answer = state.ragAnswer && state.ragAnswer.txId === txId ? state.ragAnswer : null;
+  const lead = answer
+    ? lang === 'en'
+      ? QUESTION_EN[answer.questionId]?.lead
+      : RAG_QUESTIONS.find((q) => q.id === answer.questionId)?.lead
+    : '';
 
   return (
     <div className="screen">
-      <section className="card" aria-label="取引の選択">
-        <h2>監査対象の取引</h2>
+      <section className="card" aria-label={t(lang, 'auditTargetTitle')}>
+        <h2>{t(lang, 'auditTargetTitle')}</h2>
         {shown.length === 0 ? (
-          <p className="muted">画面Aで再生すると取引を選べます。</p>
+          <p className="muted">{t(lang, 'auditEmpty')}</p>
         ) : (
           <div className="chip-row" data-testid="audit-tx-list">
-            {shown.map((t) => (
+            {shown.map((tx) => (
               <button
-                key={t.id}
+                key={tx.id}
                 type="button"
-                className={`chip ${t.id === txId ? 'on' : ''}`}
-                aria-pressed={t.id === txId}
-                data-testid={`audit-select-${t.id}`}
-                onClick={() => dispatch({ type: 'SELECT_TX', txId: t.id })}
+                className={`chip ${tx.id === txId ? 'on' : ''}`}
+                aria-pressed={tx.id === txId}
+                data-testid={`audit-select-${tx.id}`}
+                onClick={() => dispatch({ type: 'SELECT_TX', txId: tx.id })}
               >
-                {t.id}
+                {tx.id}
               </button>
             ))}
           </div>
@@ -42,36 +63,36 @@ export function ScreenC({ state, dispatch }: ScreenProps) {
 
       {txId && cv && (
         <div className="grid2">
-          <section className="card" aria-label="時系列">
+          <section className="card" aria-label={t(lang, 'timelineTitle', { id: txId })}>
             <h2>
-              {txId} の記録（時系列） <StatusBadge status={cv.status} />
+              {t(lang, 'timelineTitle', { id: txId })} <StatusBadge status={cv.status} lang={lang} />
             </h2>
             <div className="table-wrap">
               <table data-testid="timeline">
                 <thead>
                   <tr>
-                    <th>時刻</th>
-                    <th>内容</th>
-                    <th>実行者・役割</th>
-                    <th>判定版・利用条件</th>
+                    <th>{t(lang, 'time')}</th>
+                    <th>{t(lang, 'colContent')}</th>
+                    <th>{t(lang, 'colActor')}</th>
+                    <th>{t(lang, 'colRuleCond')}</th>
                   </tr>
                 </thead>
                 <tbody>
                   {timeline(state.events, txId).map((r, i) => (
                     <tr key={i} data-kind={r.kind} className={r.kind === 'AUDIT_NOTE' ? 'audit-row' : ''}>
                       <td className="nowrap">{formatJst(r.at)}</td>
-                      <td>{r.label}</td>
+                      <td>{timelineText(lang, r)}</td>
                       <td>
                         {r.actor}
                         <br />
-                        <span className="muted small">{ROLE_LABEL[r.role] ?? r.role}</span>
+                        <span className="muted small">{roleLabel(lang, r.role)}</span>
                       </td>
                       <td className="small">
                         {r.ruleVersion ?? '—'}
                         {r.dataCondition && (
                           <>
                             <br />
-                            {r.dataCondition}
+                            {recordedConditionText(lang, r.dataCondition)}
                           </>
                         )}
                       </td>
@@ -81,12 +102,12 @@ export function ScreenC({ state, dispatch }: ScreenProps) {
               </table>
             </div>
             <div className="audit-form">
-              <h3>事後点検の所見（追記のみ・元記録は変更しません）</h3>
+              <h3>{t(lang, 'auditFormTitle')}</h3>
               <textarea
                 data-testid="audit-note"
                 rows={2}
                 value={note}
-                placeholder="例：二者の判断時刻と理由を確認。通知文は規程どおり。"
+                placeholder={t(lang, 'auditPlaceholder')}
                 disabled={actor.role !== 'supervisor'}
                 onChange={(e) => setNote(e.target.value)}
               />
@@ -100,16 +121,18 @@ export function ScreenC({ state, dispatch }: ScreenProps) {
                   setNote('');
                 }}
               >
-                所見を追記
+                {t(lang, 'auditSubmit')}
               </button>
-              {actor.role !== 'supervisor' && <p className="muted small">追記はスーパーバイザー（SV-01）のみ。</p>}
+              {actor.role !== 'supervisor' && <p className="muted small">{t(lang, 'auditOnly')}</p>}
             </div>
           </section>
 
-          <section className="card" aria-label="規程照会">
-            <h2>規程照会（RAG の模擬）</h2>
+          <section className="card" aria-label={t(lang, 'ragTitle')}>
+            <h2>{t(lang, 'ragTitle')}</h2>
             <p className="muted small">
-              閲覧ロール：<strong data-testid="rag-role">{ROLE_LABEL[actor.role]}</strong> ／ 取引日に有効な版だけを検索します。
+              {t(lang, 'ragRole')}
+              <strong data-testid="rag-role">{roleLabel(lang, actor.role)}</strong>
+              {t(lang, 'ragScope')}
             </p>
             <div className="chip-row">
               {RAG_QUESTIONS.map((q) => (
@@ -121,46 +144,53 @@ export function ScreenC({ state, dispatch }: ScreenProps) {
                   data-testid={`rag-q-${q.id}`}
                   onClick={() => setQuestionId(q.id)}
                 >
-                  {q.text}
+                  {questionText(lang, q.id, q.text)}
                 </button>
               ))}
             </div>
             <button type="button" className="btn btn-primary" data-testid="rag-ask" onClick={() => dispatch({ type: 'ASK_RAG', questionId })}>
-              照会する
+              {t(lang, 'ragAsk')}
             </button>
             {answer && (
               <div className="rag-answer" data-testid="rag-answer">
                 <p className="small muted">
-                  問い：{answer.questionText} ／ 取引日 {answer.asOfDate}
+                  {t(lang, 'ragQuestion', { q: questionText(lang, answer.questionId, answer.questionText), date: answer.asOfDate })}
                 </p>
                 {answer.noBasis ? (
                   <p className="no-basis" data-testid="rag-no-basis">
-                    {answer.answerText}
+                    {t(lang, 'noBasis')}
                   </p>
                 ) : (
                   <>
-                    <p>{answer.answerText.split('\n')[0]}</p>
+                    <p>{lead}</p>
                     <ul className="citations" data-testid="rag-citations">
-                      {answer.citations.map((c) => (
-                        <li key={`${c.docId}-${c.version}-${c.clauseNo}`} data-doc={c.docId} data-version={c.version}>
-                          <blockquote>{c.text}</blockquote>
-                          <span className="cite">
-                            {c.docId} {c.docTitle} 第{c.version}版 {c.clauseNo}「{c.clauseTitle}」 施行 {c.effectiveFrom}
-                            {c.expiresOn ? ` ／ 失効 ${c.expiresOn}` : ''}
-                          </span>
-                        </li>
-                      ))}
+                      {answer.citations.map((c) => {
+                        const v = clauseView(lang, c);
+                        return (
+                          <li key={`${c.docId}-${c.version}-${c.clauseNo}`} data-doc={c.docId} data-version={c.version}>
+                            <blockquote>{v.text}</blockquote>
+                            <span className="cite">
+                              {c.docId} {v.docTitle} {t(lang, 'ragVersion', { v: c.version })} {v.no} 「{v.title}」{' '}
+                              {t(lang, 'ragEffective', { date: c.effectiveFrom })}
+                              {c.expiresOn ? t(lang, 'ragExpires', { date: c.expiresOn }) : ''}
+                            </span>
+                          </li>
+                        );
+                      })}
                     </ul>
                   </>
                 )}
                 <details>
-                  <summary>引用候補（閲覧可能かつ取引日に有効な条項 {answer.candidates.length}件）</summary>
+                  <summary>{t(lang, 'ragCandidates', { n: answer.candidates.length })}</summary>
                   <ul className="small" data-testid="rag-candidates">
-                    {answer.candidates.map((c) => (
-                      <li key={`${c.docId}-${c.version}-${c.clauseNo}`}>
-                        {c.docId} 第{c.version}版 {c.clauseNo} {c.clauseTitle}
-                      </li>
-                    ))}
+                    {answer.candidates.map((c) => {
+                      const v = clauseView(lang, c);
+                      return (
+                        <li key={`${c.docId}-${c.version}-${c.clauseNo}`}>
+                          {c.docId} {t(lang, 'ragVersion', { v: c.version })} {v.no} {v.title}
+                        </li>
+                      );
+                    })}
                   </ul>
                 </details>
               </div>
@@ -169,32 +199,54 @@ export function ScreenC({ state, dispatch }: ScreenProps) {
         </div>
       )}
 
-      <section className="card poc" aria-label="PoC申請案" data-testid="poc">
+      <section className="card poc" aria-label={t(lang, 'pocTitle')} data-testid="poc">
         <h2>
-          PoC申請案 <span className="badge badge-pending">申請案・未承認</span>
+          {t(lang, 'pocTitle')} <span className="badge badge-pending">{t(lang, 'pocBadge')}</span>
         </h2>
-        <p className="note">この表は6週間後のリスク委員会に向けた審査用の叩き台です。デモでの操作は実データの利用承認ではありません。</p>
+        <p className="note">{t(lang, 'pocNote')}</p>
         <div className="table-wrap">
           <table data-testid="poc-table">
             <thead>
               <tr>
-                <th>項目</th>
-                <th>案</th>
-                <th>合意状況</th>
+                <th>{t(lang, 'colItem')}</th>
+                <th>{t(lang, 'colProposal')}</th>
+                <th>{t(lang, 'colAgreement')}</th>
               </tr>
             </thead>
             <tbody>
-              {pocProposal(state.conditions).map((r) => (
-                <tr key={r.item}>
-                  <td className="nowrap">{r.item}</td>
-                  <td>{r.agreed ? r.proposal : <><strong>{TO_BE_DISCUSSED}</strong><br /><span className="muted small">叩き台：{r.proposal}</span></>}</td>
-                  <td>{r.agreed ? <span className="badge badge-info">案として提示</span> : <span className="badge badge-pending">{TO_BE_DISCUSSED}</span>}</td>
-                </tr>
-              ))}
+              {pocProposal(state.conditions).map((r) => {
+                const en = POC_EN[r.key];
+                const item = lang === 'en' ? en.item : r.item;
+                const proposal =
+                  lang === 'en' ? (r.key === 'device' && !state.conditions.deviceAllowed ? en.proposalOff! : en.proposal) : r.proposal;
+                return (
+                  <tr key={r.key}>
+                    <td className="nowrap">{item}</td>
+                    <td>
+                      {r.agreed ? (
+                        proposal
+                      ) : (
+                        <>
+                          <strong>{t(lang, 'toDiscuss')}</strong>
+                          <br />
+                          <span className="muted small">{t(lang, 'draft', { text: proposal })}</span>
+                        </>
+                      )}
+                    </td>
+                    <td>
+                      {r.agreed ? (
+                        <span className="badge badge-info">{t(lang, 'proposed')}</span>
+                      ) : (
+                        <span className="badge badge-pending">{t(lang, 'toDiscuss')}</span>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
-        <p className="muted small">合格水準（検知率・誤検知率など）は、不正対策責任者・データオーナー・監査責任者と合意します。</p>
+        <p className="muted small">{t(lang, 'pocFoot')}</p>
       </section>
     </div>
   );

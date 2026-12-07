@@ -188,6 +188,51 @@ console.log('5分台本（デスクトップ 1440x900）');
     assert.match(lat, /W02.*未完了/, 'W02は再調査のため保留解除は未完了');
   });
 
+  await step('日本語／English 切替：全画面が英語になり、記録・状態は変わらない', async () => {
+    const JP = /[\u3040-\u30ff\u4e00-\u9faf]/;
+    const visibleText = () =>
+      page.evaluate(() => {
+        const clone = document.querySelector('.app').cloneNode(true);
+        clone.querySelectorAll('[data-testid="lang-ja"], .audit-row, [data-testid="audit-note"], option').forEach((n) => n.remove());
+        return clone.innerText;
+      });
+    await page.click(tid('tab-A'));
+    const latBefore = await page.locator(tid('latency-table')).textContent();
+    await page.click(tid('lang-en'));
+    assert.equal(await page.locator('html').getAttribute('lang'), 'en');
+    assert.equal(await page.locator(tid('lang-en')).getAttribute('aria-pressed'), 'true');
+    assert.match(await page.locator(tid('demo-banner')).textContent(), /Demo with synthetic data/);
+    assert.match(await page.locator(tid('compare-W01-virtual')).textContent(), /40 pts.*Normal/);
+    assert.match(await page.locator(tid('metrics-table')).textContent(), /60% \(3\/5\).*20% \(1\/5\)/);
+    assert.match(await page.locator(tid('latency-table')).textContent(), /W01.*17 min/);
+    let txt = await visibleText();
+    assert.doesNotMatch(txt, JP, `画面Aに日本語: ${txt.match(new RegExp('.{0,30}' + JP.source + '.{0,30}'))?.[0]}`);
+    await page.click(tid('tab-B'));
+    await page.click(tid('case-W01'));
+    assert.match(await page.locator(tid('first-record')).textContent(), /Keep hold/);
+    assert.match(await page.locator(tid('notice-preview')).textContent(), /We are reviewing your withdrawal request/);
+    txt = await visibleText();
+    assert.doesNotMatch(txt, JP, `画面Bに日本語: ${txt.match(new RegExp('.{0,30}' + JP.source + '.{0,30}'))?.[0]}`);
+    await page.click(tid('case-W03'));
+    await page.click(tid('preview-notice'));
+    assert.match(await msg(page), /Notices are blocked until both reviews are recorded/);
+    assert.match(await page.locator(tid('message')).textContent(), /^Rejected/);
+    await page.click(tid('tab-C'));
+    await page.click(tid('audit-select-W03'));
+    await page.click(tid('rag-q-Q_CHECK'));
+    await page.click(tid('rag-ask'));
+    assert.match(await page.locator(tid('rag-citations')).textContent(), /Art\. 3.*Two-person review/);
+    assert.match(await page.locator(tid('timeline')).textContent(), /Awaiting|Review required|pts/);
+    assert.match(await page.locator(tid('poc')).textContent(), /To be discussed/);
+    txt = await visibleText();
+    assert.doesNotMatch(txt, JP, `画面Cに日本語: ${txt.match(new RegExp('.{0,30}' + JP.source + '.{0,30}'))?.[0]}`);
+    await page.click(tid('lang-ja'));
+    assert.equal(await page.locator('html').getAttribute('lang'), 'ja');
+    await page.click(tid('tab-A'));
+    assert.equal(await page.locator(tid('latency-table')).textContent(), latBefore, '切替前後で記録・集計が同じ');
+    await page.screenshot({ path: `${OUT}/06-desktop-after-lang-toggle.png` });
+  });
+
   await step('「最初から」で操作履歴が消え、同じシナリオを再演できる', async () => {
     await page.click(tid('reset'));
     assert.equal(await page.locator(tid('tx-table')).count(), 0);
@@ -293,6 +338,17 @@ for (const d of DEVICES) {
       assert.equal(cols, 2);
     });
   }
+
+  await step(`[${d.name}] English 表示でも横スクロールなく、切替ボタンをタッチ操作できる`, async () => {
+    await minTouch(tid('lang-en'));
+    await act(tid('lang-en'));
+    for (const tab of ['A', 'B', 'C']) {
+      await act(tid(`tab-${tab}`));
+      await noHorizontalOverflow();
+      await page.screenshot({ path: `${OUT}/layout-${d.name}-${tab}-en.png`, fullPage: true });
+    }
+    await act(tid('lang-ja'));
+  });
 
   await step(`[${d.name}] コンソールエラーなし`, async () => assert.deepEqual(errors, []));
   await ctx.close();
