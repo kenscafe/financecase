@@ -30,6 +30,7 @@ npm run typecheck      # 型検査（UI を含む全体）
 - 右上の **日本語／English** で表示言語を切り替えられます。切り替えるのは表示だけで、操作記録・判定・集計は変わりません（「最初から」でも言語は維持）。操作記録と規程の正本は日本語で、英語の規程条文は参考訳です。
 - 状態はブラウザのメモリ内だけに保持します。**再読込**または右上の **「最初から」** で同じ開始状態に戻ります。
 - E2E のスクリーンショットは `test-results/` に出力されます。
+- `npm run record:manual` で取扱説明書用の操作ビデオ（字幕つき、約90秒）と各画面のスクリーンショットを `manual-video/` に録画します（Playwright の Chromium が必要）。
 
 ### 技術構成について
 要件の新規既定は React＋TypeScript＋Vite ですが、このリポジトリは初期状態（README のみ）で、実装した環境では Vite を取得できなかったため、**React 19＋TypeScript＋esbuild** で構成しています（`scripts/build.mjs`・`scripts/dev.mjs`）。画面とロジックは Vite に依存しないので、Vite へ移す場合は `index.html` を Vite の形式に変え、`npm run dev/build` を `vite`/`vite build` に置き換えるだけです。
